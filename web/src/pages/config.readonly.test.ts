@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
+import { createRequire } from "node:module";
 import React, { createElement } from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
@@ -11,6 +12,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from "rea
 const location = { protocol: "https:", host: "zc.example", hostname: "zc.example", port: "", pathname: "/config", search: "" };
 const fakeWindow = Object.assign(new EventTarget(), {
   location,
+  setInterval, clearInterval,
   setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
   clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
 });
@@ -72,6 +74,8 @@ function respond(path: string, method: string): Response {
         help: "",
         items: [{ key: "telegram", label: "Telegram", badge: "configured" }],
       });
+    case "/api/channels/wechat/pair":
+      return json(200, { available: false, agents: ["default"], owner: null, linked: false, online: false });
     case "/api/config/sections/agents":
       return json(200, {
         section: "agents",
@@ -100,7 +104,8 @@ globalThis.fetch = async (input, init) => {
 
 const auth = await import("../lib/auth.ts");
 const { default: Config } = await import("./Config.tsx");
-const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
+// Jiti wraps the named Route export, which breaks Routes' component identity check.
+const { MemoryRouter, Route, Routes, useLocation } = createRequire(import.meta.url)("react-router-dom") as typeof import("react-router-dom");
 
 let here = "";
 function Where() {
@@ -216,6 +221,25 @@ test("a read-only account opens an existing channel from the overview without a 
   assert.equal(textOf(renderer!.root).includes(REFUSAL), false);
   assert.equal(here, "/config/channels/telegram/main");
 });
+
+test("a WeChat alias's Bind identity tab shows QR pairing without the manual authorization form", async () => {
+  const root = await mountAt("/config/channels/wechat/work?tab=bind");
+  const panel = root.findByProps({ role: "tabpanel" });
+  component(panel, "WeChatPairingForm", { alias: "work" });
+  assert.equal(panel.findAll((n) => typeof n.type === "function" && n.type.name === "BindChannelForm").length, 0);
+  assert.ok(!textOf(panel).includes("Authorize a user"));
+  assert.ok(sent.some(({ path }) => path === "/api/channels/wechat/pair?alias=work"));
+  assert.deepEqual(writes(), []);
+});
+
+for (const path of ["/config/channels", "/config/channels/telegram/main", "/config/channels/line/work"]) {
+  test(`the original Bind identity tab at ${path} does not request WeChat pairing`, async () => {
+    const root = await mountAt(path + "?tab=bind");
+    component(root.findByProps({ role: "tabpanel" }), "BindChannelForm");
+    assert.ok(!sent.some(({ path }) => path.startsWith("/api/channels/wechat/pair")));
+    assert.deepEqual(writes(), []);
+  });
+}
 
 test("a read-only account opens an existing agent (one-tier alias) without a write", async () => {
   const root = await mountAt("/config/agents");

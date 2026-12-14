@@ -24,7 +24,13 @@ The direct adapter is **macOS-only**. It sends through AppleScript automation an
 
 WeChat personal iLink Bot uses QR-code login against the iLink Bot API for personal WeChat conversations.
 
-The CLI keeps its default login in `~/.zeroclaw/wechat/`. A new login records its alias there. For older logins, ZeroClaw uses a unique alias-specific grant to identify the account when possible. If ownership is unclear, set `state_dir = "~/.zeroclaw/wechat"` on the original alias. Give each account a separate directory before clearing a shared login.
+The CLI keeps its default login in `~/.zeroclaw/wechat/`. A new login records its alias there. For older logins, ZeroClaw uses a unique alias-specific grant to identify the account when possible. If ownership is unclear, set `state_dir = "~/.zeroclaw/wechat"` on the original alias. Give each account a separate directory before clearing a shared login. Dashboard scans save each confirmed login in a fresh directory and update only that alias’s `state_dir`. When a Dashboard login replaces a CLI login, the original credentials stay on disk. The Dashboard remembers the former directory so renaming the channel and reusing its name will not automatically restore those credentials.
+
+With a build that includes `channel-wechat`, sign in to the running daemon's Dashboard as an administrator. Under **Config → Channels → WeChat**, create or select a channel alias and open **Bind identity**. Select **Connect WeChat**, scan the QR code and confirm on your phone. The scan authorizes your WeChat account for this alias.
+
+You can choose an enabled agent before scanning or leave the channel unassigned. An unassigned channel saves the login and stays inactive. To start messaging later, return to **Bind identity** for the same alias, select an agent and click **Assign agent**. If you already assigned the channel in Quickstart, click **Enable channel**. Neither action requires another scan. Once online, send a message to **WeChat ClawBot** to verify the reply.
+
+Reconnecting a CLI account keeps its current route. If **Default route** appears next to the agent name, you can select an agent and choose **Assign agent** to save the binding without scanning again when no other channel depends on that route. If other enabled channels in this build rely on the default routing rules, you can scan now. Explicitly assign those channels to their agents before assigning WeChat. The first explicit binding turns off default routing for all channels.
 
 ## WeCom (企业微信 / WeChat Work)
 

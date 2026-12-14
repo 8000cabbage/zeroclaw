@@ -42,6 +42,7 @@ import BrowserVoiceSettings from "../components/BrowserVoiceSettings";
 import PersonalityEditor from "../components/sections/PersonalityEditor";
 import SkillsBundleEditor from "../components/sections/SkillsBundleEditor";
 import BindChannelForm from "../components/sections/BindChannelForm";
+import WeChatPairingForm from "../components/sections/WeChatPairingForm";
 import ReloadDaemonButton from "../components/sections/ReloadDaemonButton";
 import SectionPicker, {
   badgeIsGood,
@@ -290,14 +291,15 @@ export default function Config() {
 
     // /config/:section/:type/:alias — field form
     if (typeParam && aliasParam) {
+      const wechatChannel = activeSection.key === "channels" && typeParam === "wechat";
       const fieldsPrefix = needsAliasTier
         ? activeSection.key === "channels"
           ? `channels.${typeParam}.${aliasParam}`
           : `${activeSection.key}.${typeParam}.${aliasParam}`
         : typeParam;
 
-      // Pre-scoped operator-bind tab on a pairing channel's own page, so you
-      // can authorize a user (no /bind message) right where you configured it.
+      // WeChat authorizes the sender during QR login. Other pairing channels
+      // keep the manual authorization form scoped to the current alias.
       const channelExtraTabs: SectionTabSpec[] = [];
       if (
         activeSection.key === "channels" &&
@@ -305,8 +307,17 @@ export default function Config() {
       ) {
         channelExtraTabs.push({
           key: "bind",
-          label: "Bind identity",
-          render: () => (
+          label: wechatChannel ? t("wechat_pair.bind_identity") : "Bind identity",
+          render: () => wechatChannel ? (
+            <WeChatPairingForm
+              key={aliasParam}
+              alias={aliasParam}
+              onReady={() => {
+                fetchDrift();
+                setNavRefresh((n) => n + 1);
+              }}
+            />
+          ) : (
             <BindChannelForm
               key={`${reloadKey}-${typeParam}-${aliasParam}-bind`}
               channelType={typeParam}
@@ -332,7 +343,7 @@ export default function Config() {
             key={`${reloadKey}-${fieldsPrefix}`}
             prefix={fieldsPrefix}
             title={`${typeParam} / ${aliasParam}`}
-            reloadKey={reloadKey}
+            reloadKey={wechatChannel ? reloadKey + navRefresh : reloadKey}
             onSaved={fetchDrift}
             drift={drifted}
             extraTabs={
