@@ -1759,7 +1759,10 @@ pub async fn handle_api_tuis(
     Json(serde_json::json!({ "tuis": tuis })).into_response()
 }
 
-fn compiled_readiness_key_for_alias<'a>(config: &'a Config, info: &'a ChannelAliasInfo) -> &'a str {
+pub(crate) fn compiled_readiness_key_for_alias<'a>(
+    config: &'a Config,
+    info: &'a ChannelAliasInfo,
+) -> &'a str {
     if info.channel_type == "whatsapp"
         && config
             .channels
@@ -1953,7 +1956,9 @@ fn apply_webhook_readiness(
     }
 }
 
-fn component_health_ok_and_fresh(component: &zeroclaw_runtime::health::ComponentHealth) -> bool {
+pub(crate) fn component_health_ok_and_fresh(
+    component: &zeroclaw_runtime::health::ComponentHealth,
+) -> bool {
     if component.status != "ok" {
         return false;
     }

@@ -16934,7 +16934,8 @@ pub async fn doctor_channels(config: Config) -> Result<()> {
     Ok(())
 }
 
-fn enabled_agent_aliases(config: &Config) -> Vec<String> {
+/// Enabled agents in the same stable order used by the channel router.
+pub fn enabled_agent_aliases(config: &Config) -> Vec<String> {
     let mut aliases: Vec<String> = config
         .agents
         .iter()
@@ -16943,6 +16944,21 @@ fn enabled_agent_aliases(config: &Config) -> Vec<String> {
         .collect();
     aliases.sort();
     aliases
+}
+
+/// Even a disabled owner switches off the legacy all-channels fallback.
+pub fn has_explicit_channel_bindings(config: &Config) -> bool {
+    config
+        .agents
+        .values()
+        .any(|agent| !agent.channels.is_empty())
+}
+
+/// Resolve the same owner as inbound dispatch for an active channel, including
+/// the default routing used by configurations without explicit bindings.
+pub fn active_channel_owner(config: &Config, channel_key: &str) -> Option<String> {
+    let enabled = enabled_agent_aliases(config);
+    build_owner_by_channel_key(config, &enabled, &[channel_key.to_owned()]).remove(channel_key)
 }
 
 /// Canonical explicit owner decision shared by channel construction and the
@@ -16986,9 +17002,7 @@ fn build_owner_by_channel_key(
     // schema treats this as the source of truth for channel ownership.
     let mut owner_by_channel_key = explicit_owner_by_channel_key(config, enabled_agents);
 
-    let any_binding_declared_anywhere = config.agents.values().any(|a| !a.channels.is_empty());
-
-    if any_binding_declared_anywhere {
+    if has_explicit_channel_bindings(config) {
         if owner_by_channel_key.is_empty() && !collected_channel_keys.is_empty() {
             ::zeroclaw_log::record!(
                 WARN,

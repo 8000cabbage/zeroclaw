@@ -460,6 +460,27 @@ pub(crate) fn request_principal_id(request: &RequestPrincipal) -> Option<&str> {
         .map(|auth| auth.principal.id.as_str())
 }
 
+/// QR login hands an authenticated operator an account-linking credential.
+#[cfg(feature = "channel-wechat")]
+pub(crate) fn wechat_pairing_operator(
+    request: &RequestPrincipal,
+    headers: &axum::http::HeaderMap,
+) -> Option<String> {
+    let auth = &request.as_ref()?.0;
+    let conn = auth.principal.as_ref().filter(|conn| conn.grants.admin)?;
+    // Native credentials can resolve to the same shared operator. Keep the
+    // QR scoped to the admitting credential, without retaining the bearer.
+    let scope = if let Some(session) = &auth.session {
+        format!("session:{}", PairingGuard::token_hash(&session.csrf))
+    } else if let Some(hash) = &conn.native_token_hash {
+        format!("native:{hash}")
+    } else {
+        let token = crate::api::extract_bearer_token(headers)?;
+        format!("bearer:{}", PairingGuard::token_hash(token))
+    };
+    Some(format!("{}:{scope}", conn.principal.id.as_str()))
+}
+
 /// One config mutation's complete write set: every dotted path the
 /// mutation persists, each with the verb its effect requires.
 #[derive(Clone, Debug, Default)]
@@ -2257,6 +2278,27 @@ type = "string"
             before,
             "the revoked write must not reach the configuration"
         );
+    }
+
+    #[cfg(feature = "channel-wechat")]
+    #[tokio::test]
+    async fn wechat_pairing_distinguishes_tokens_of_the_shared_operator() {
+        let mut config = paired_config();
+        config.gateway.paired_tokens = vec!["zc_first".into(), "zc_second".into()];
+        let (_, auth) = router_and_authority_for(config);
+        let scope = async |token: &str| {
+            let conn = auth.authenticate_native(token).await.unwrap();
+            let request = Some(axum::Extension(RequestAuth {
+                principal: Some(Arc::new(conn)),
+                authority: Arc::clone(&auth),
+                session: None,
+            }));
+            wechat_pairing_operator(&request, &axum::http::HeaderMap::new()).unwrap()
+        };
+        let first = scope("zc_first").await;
+        assert_eq!(first, scope("zc_first").await);
+        assert_ne!(first, scope("zc_second").await);
+        assert!(!first.contains("zc_first"));
     }
 
     /// The same window for a native token unpaired after admission: pairing

@@ -26,6 +26,8 @@ pub mod api_webauthn;
     feature = "channel-whatsapp-cloud"
 ))]
 pub mod api_webhook;
+#[cfg(feature = "channel-wechat")]
+mod api_wechat_pairing;
 pub mod auth_rate_limit;
 pub mod canvas;
 mod chat_core;
@@ -935,6 +937,19 @@ impl DashboardFeed {
 /// `api_quickstart`, or `api_sections` MUST be registered on THIS router,
 /// whatever its URL prefix.
 fn config_admin_router(route_auth: principal_gate::ConfigRouteAuth) -> Router<AppState> {
+    #[cfg(feature = "channel-wechat")]
+    let pairing = Router::new()
+        .route(
+            "/api/channels/wechat/pair",
+            get(api_wechat_pairing::options),
+        )
+        .route(
+            "/api/channels/wechat/assign",
+            post(api_wechat_pairing::assign),
+        );
+    #[cfg(not(feature = "channel-wechat"))]
+    let pairing = Router::new();
+
     Router::new()
         .route(
             "/api/config",
@@ -1026,6 +1041,7 @@ fn config_admin_router(route_auth: principal_gate::ConfigRouteAuth) -> Router<Ap
             "/api/channels/bind",
             post(api_config::handle_api_channel_bind),
         )
+        .merge(pairing.layer(axum::middleware::from_fn(api_oidc::no_store)))
         .route_layer(axum::middleware::from_fn_with_state(
             route_auth,
             principal_gate::config_route_auth,

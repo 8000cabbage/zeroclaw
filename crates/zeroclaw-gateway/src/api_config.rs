@@ -481,7 +481,7 @@ pub(crate) async fn persist_and_swap(
         reason = "the error carries an axum Response so callers can forward its status and body"
     )
 )]
-async fn persist_and_swap_retaining(
+pub(crate) async fn persist_and_swap_retaining(
     state: &AppState,
     authorization: ConfigWriteAuthorization,
     new_config: zeroclaw_config::schema::Config,

@@ -4663,6 +4663,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn wechat_identity_writes_preserve_other_peer_tables() {
+        let root = tempdir().unwrap();
+        let path = root.path().join("config.toml");
+        let untouched = "# manual\nexternal_peers = [ 'manual' ] # untouched";
+        let raw = format!(
+            "schema_version = {}\n[channels.wechat.office]\nenabled = true\n[peer_groups.telegram_work]\nchannel = \"telegram.work\"\n{untouched}\n",
+            zeroclaw_config::migration::CURRENT_SCHEMA_VERSION
+        );
+        std::fs::write(&path, &raw).unwrap();
+        let mut cfg: Config = toml::from_str(&raw).unwrap();
+        cfg.config_path = path.clone();
+        cfg.data_dir = root.path().into();
+        let dir = cfg
+            .data_dir
+            .join(PAIRING_ROOT)
+            .join(format!("{}-test", uuid::Uuid::new_v4()));
+        WeChatChannel::pin_directory(&mut cfg, "office", &dir).unwrap();
+        cfg.save_dirty().await.unwrap();
+        let channel = WeChatChannel::new("office", Arc::new(Vec::new), None, None, Some(dir))
+            .unwrap()
+            .with_persistence_authority(zeroclaw_runtime::LiveConfigAuthority::new(cfg));
+        channel.persist_allowed_identity("manual").await.unwrap();
+        channel
+            .accept_cli_login(fixture_login("scanner"))
+            .await
+            .unwrap();
+        let saved = std::fs::read_to_string(path).unwrap();
+        assert!(saved.contains(untouched));
+        let saved: Config = toml::from_str(&saved).unwrap();
+        assert_eq!(
+            saved.channel_external_peers("wechat", "office"),
+            ["manual", "scanner"]
+        );
+    }
+
+    #[tokio::test]
     async fn failed_managed_cli_relink_keeps_previous_login_and_grant() {
         let root = tempdir().unwrap();
         let blocker = root.path().join("blocked");

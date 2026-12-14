@@ -2377,6 +2377,34 @@ export function getAvailableAgents(): Promise<AvailableAgent[]> {
 // Channels (detailed)
 // ---------------------------------------------------------------------------
 
+export interface WeChatPairingOptions {
+  available: boolean;
+  legacy_channels?: string[];
+  agents: string[];
+  /** Active fallback routing, only when no agent explicitly owns the channel. */
+  fallback_owner?: string | null;
+  owner: string | null;
+  linked: boolean;
+  enabled: boolean;
+  online: boolean;
+  expired: boolean;
+}
+
+export type WeChatPairingStatus = { status: "enabling" | "ready" };
+
+const WECHAT_PAIR_PATH = "/api/channels/wechat/pair";
+
+export function getWeChatPairingOptions(alias: string, signal: AbortSignal) {
+  return apiFetch<WeChatPairingOptions>(WECHAT_PAIR_PATH + "?" + new URLSearchParams({ alias }), { signal });
+}
+
+export function assignWeChatAgent(alias: string, agent: string) {
+  return apiFetch<WeChatPairingStatus>("/api/channels/wechat/assign", {
+    method: "POST",
+    body: JSON.stringify({ alias, agent }),
+  });
+}
+
 export function getChannels(): Promise<ChannelDetail[]> {
   return apiFetch<ChannelDetail[] | { channels: ChannelDetail[] }>(
     "/api/channels",
