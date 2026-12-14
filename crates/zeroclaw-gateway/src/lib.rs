@@ -941,12 +941,23 @@ fn config_admin_router(route_auth: principal_gate::ConfigRouteAuth) -> Router<Ap
     let pairing = Router::new()
         .route(
             "/api/channels/wechat/pair",
-            get(api_wechat_pairing::options),
+            get(api_wechat_pairing::options).post(api_wechat_pairing::start),
         )
         .route(
             "/api/channels/wechat/assign",
             post(api_wechat_pairing::assign),
-        );
+        )
+        .route(
+            "/api/channels/wechat/pair/{id}",
+            get(api_wechat_pairing::status).delete(api_wechat_pairing::cancel),
+        )
+        .route(
+            "/api/channels/wechat/pair/{id}/activate",
+            post(api_wechat_pairing::activate),
+        )
+        .layer(axum::Extension(
+            api_wechat_pairing::PairingSession::for_config(&route_auth.config.read().config_path),
+        ));
     #[cfg(not(feature = "channel-wechat"))]
     let pairing = Router::new();
 

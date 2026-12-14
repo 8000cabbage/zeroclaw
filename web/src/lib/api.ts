@@ -2388,9 +2388,14 @@ export interface WeChatPairingOptions {
   enabled: boolean;
   online: boolean;
   expired: boolean;
+  can_revoke_previous: boolean;
 }
 
-export type WeChatPairingStatus = { status: "enabling" | "ready" };
+export type WeChatPairingStatus =
+  | { status: "qr"; modules: string[] }
+  | { status: "rejected"; reason: "config_changed" | "agent_unavailable" | "sender_denied" | "grant_conflict" | "permission_denied" }
+  | { status: "starting" | "scanned" | "confirmed" | "applying" | "apply_failed"
+      | "linked" | "enabling" | "ready" | "expired" | "failed" | "cancelled" };
 
 const WECHAT_PAIR_PATH = "/api/channels/wechat/pair";
 
@@ -2398,11 +2403,36 @@ export function getWeChatPairingOptions(alias: string, signal: AbortSignal) {
   return apiFetch<WeChatPairingOptions>(WECHAT_PAIR_PATH + "?" + new URLSearchParams({ alias }), { signal });
 }
 
+export function startWeChatPairing(alias: string, agent?: string, revokePrevious = false) {
+  return apiFetch<{ id: string }>(WECHAT_PAIR_PATH, {
+    method: "POST",
+    body: JSON.stringify({ alias, agent, revoke_previous: revokePrevious || undefined }),
+  });
+}
+
 export function assignWeChatAgent(alias: string, agent: string) {
   return apiFetch<WeChatPairingStatus>("/api/channels/wechat/assign", {
     method: "POST",
     body: JSON.stringify({ alias, agent }),
   });
+}
+
+export function getWeChatPairingStatus(id: string, alias: string, signal: AbortSignal) {
+  return apiFetch<WeChatPairingStatus>(
+    WECHAT_PAIR_PATH + "/" + encodeURIComponent(id) + "?" + new URLSearchParams({ alias }),
+    { signal },
+  );
+}
+
+export function activateWeChatPairing(id: string, signal: AbortSignal) {
+  return apiFetch<WeChatPairingStatus>(WECHAT_PAIR_PATH + "/" + encodeURIComponent(id) + "/activate", {
+    method: "POST",
+    signal,
+  });
+}
+
+export function cancelWeChatPairing(id: string) {
+  return apiFetch<WeChatPairingStatus>(WECHAT_PAIR_PATH + "/" + encodeURIComponent(id), { method: "DELETE" });
 }
 
 export function getChannels(): Promise<ChannelDetail[]> {

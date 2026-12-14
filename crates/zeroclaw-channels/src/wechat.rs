@@ -891,6 +891,13 @@ pub enum WeChatLoginState {
     Expired,
 }
 
+/// Exact grants affected by a scan. The gateway only compares snapshots.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WeChatScannerGrants {
+    user: String,
+    groups: Vec<(String, bool)>,
+}
+
 /// The credentials returned after the phone confirms a QR login.
 pub struct WeChatLogin {
     token: String,
@@ -1507,18 +1514,29 @@ impl WeChatChannel {
         })
     }
 
-    fn previous_grants(config: &Config, alias: &str) -> Option<(String, Vec<(String, bool)>)> {
+    pub fn previous_grants(config: &Config, alias: &str) -> Option<WeChatScannerGrants> {
         let (user, recorded) = Self::previous_scanner(&Self::exclusive_state_dir(config, alias)?)?;
-        let groups = Self::scanner_groups(config, &user)
+        let mut groups: Vec<_> = Self::scanner_groups(config, &user)
             .filter(|(_, owner)| *owner == alias)
             .map(|(key, _)| (key.to_owned(), recorded.as_deref() == Some(key)))
             .collect();
-        Some((user, groups))
+        groups.sort_unstable();
+        Some(WeChatScannerGrants { user, groups })
+    }
+
+    /// Hold the previous account stable from grant verification through publication.
+    pub fn lock_existing_login(
+        config: &Config,
+        alias: &str,
+    ) -> std::io::Result<Option<std::fs::File>> {
+        Self::exclusive_state_dir(config, alias)
+            .map(|dir| lock_account(&dir))
+            .transpose()
     }
 
     pub fn can_revoke_previous(config: &Config, alias: &str) -> bool {
         Self::previous_grants(config, alias)
-            .is_some_and(|(_, groups)| groups.iter().any(|(_, owned)| !owned))
+            .is_some_and(|old| old.groups.iter().any(|(_, owned)| !owned))
     }
 
     /// Automatic grants follow the scanner. Removing any additional exact
@@ -1529,8 +1547,21 @@ impl WeChatChannel {
         user: &str,
         revoke_previous: bool,
     ) -> anyhow::Result<Option<String>> {
+        let previous = Self::previous_grants(config, alias);
+        Self::bind_verified_sender(config, alias, user, revoke_previous, previous)
+    }
+
+    /// Apply just the grants verified by the caller, even if a previously
+    /// missing account directory appears during the configuration change.
+    pub fn bind_verified_sender(
+        config: &mut Config,
+        alias: &str,
+        user: &str,
+        revoke_previous: bool,
+        previous: Option<WeChatScannerGrants>,
+    ) -> anyhow::Result<Option<String>> {
         let mut retained = None;
-        if let Some((old, groups)) = Self::previous_grants(config, alias) {
+        if let Some(WeChatScannerGrants { user: old, groups }) = previous {
             for (key, owned) in groups {
                 if old == user {
                     if owned {
@@ -4631,6 +4662,62 @@ mod tests {
         WeChatChannel::bind_login_sender(&mut cfg, "office", "first", false).unwrap();
         assert_ne!(resolve(&cfg, "new"), legacy);
         assert!(WeChatChannel::has_persisted_login(&legacy));
+    }
+
+    #[test]
+    fn explicit_revoke_finds_all_exact_alias_grants_and_preserves_other_policy() {
+        let dir = tempdir().unwrap();
+        let mut config: Config = toml::from_str(
+            r#"
+            [channels.wechat.office]
+            [peer_groups.wechat_office]
+            channel = "wechat.office"
+            external_peers = ["manual"]
+            [peer_groups.custom]
+            channel = "wechat.office"
+            external_peers = ["old", "other"]
+            [peer_groups.shared]
+            channel = "wechat"
+            external_peers = ["old"]
+            [peer_groups.telegram_work]
+            channel = "telegram.work"
+            external_peers = ["old"]
+        "#,
+        )
+        .unwrap();
+        WeChatChannel::pin_directory(&mut config, "office", dir.path()).unwrap();
+        fixture_login("old").persist(dir.path()).unwrap();
+        assert!(WeChatChannel::can_revoke_previous(&config, "office"));
+        config
+            .peer_groups
+            .insert("second".into(), config.peer_groups["custom"].clone());
+        fixture_login("old")
+            .persist_account(dir.path(), Some("second".into()), None)
+            .unwrap();
+        assert!(WeChatChannel::can_revoke_previous(&config, "office"));
+        let mut keep = config.clone();
+        WeChatChannel::bind_login_sender(&mut keep, "office", "new", false).unwrap();
+        assert_eq!(keep.peer_groups["second"].external_peers.len(), 1);
+        assert_eq!(keep.peer_groups["custom"].external_peers.len(), 2);
+        WeChatChannel::bind_login_sender(&mut config, "office", "new", true).unwrap();
+        for group in ["custom", "second"] {
+            let peers = &config.peer_groups[group].external_peers;
+            assert_eq!(peers.len(), 1);
+            assert_eq!(peers[0].as_str(), "other");
+            assert!(
+                config
+                    .dirty_paths
+                    .contains(&format!("peer_groups.{group}.external_peers"))
+            );
+        }
+        for group in ["shared", "telegram_work"] {
+            assert_eq!(config.peer_groups[group].external_peers[0].as_str(), "old");
+            assert!(
+                !config
+                    .dirty_paths
+                    .contains(&format!("peer_groups.{group}.external_peers"))
+            );
+        }
     }
 
     #[test]
