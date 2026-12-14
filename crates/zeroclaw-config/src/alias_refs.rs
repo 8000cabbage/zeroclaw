@@ -593,12 +593,23 @@ pub fn wechat_default_dir() -> std::path::PathBuf {
         .unwrap_or_else(|| ".zeroclaw/wechat".into())
 }
 
-fn wechat_dir_claimed(cfg: &Config, dir: &std::path::Path) -> bool {
+pub const WECHAT_PAIRING_ROOT: &str = "wechat-pairing";
+pub const PREVIOUS_WECHAT_DIR: &str = ".previous-cli-dir";
+
+/// A dashboard login can replace an implicit CLI path. Reserve that path
+/// across renames without changing the original credentials or their owner.
+pub fn wechat_dir_claimed(cfg: &Config, dir: &std::path::Path) -> bool {
     cfg.channels
         .wechat
         .values()
         .filter_map(|c| c.state_dir.as_deref())
-        .any(|path| std::path::Path::new(shellexpand::tilde(path).as_ref()) == dir)
+        .any(|path| {
+            let path = std::path::PathBuf::from(shellexpand::tilde(path).as_ref());
+            path == dir
+                || (path.parent() == Some(&cfg.data_dir.join(WECHAT_PAIRING_ROOT))
+                    && std::fs::read_to_string(path.join(PREVIOUS_WECHAT_DIR))
+                        .is_ok_and(|old| std::path::Path::new(&old) == dir))
+        })
 }
 
 /// Per-alias fallback for WeChat installations with multiple CLI accounts.
